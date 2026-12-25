@@ -43,130 +43,41 @@ jobs:
               print("Removed duplicated app/app")
           PY
 
-      - name: Repair missing Theme, AppColors, Persona, and Color constants
+      - name: Inject fallback colors into MainScreens.kt
         run: |
-          cat <<'EOF' > /tmp/repair_ui.py
-          import pathlib, re
+          python3 - <<'PY'
+          import pathlib
 
-          root = pathlib.Path("app/src/main/java")
-          base = root / "com/lailaamir/app"
-          theme_dir = base / "ui/theme"
-          screens_dir = base / "ui/screens"
-          model_dir = base / "model"
-          theme_dir.mkdir(parents=True, exist_ok=True)
-          screens_dir.mkdir(parents=True, exist_ok=True)
-          model_dir.mkdir(parents=True, exist_ok=True)
+          ms = pathlib.Path("app/src/main/java/com/lailaamir/app/ui/screens/MainScreens.kt")
+          if not ms.exists():
+              hits = list(pathlib.Path(".").rglob("MainScreens.kt"))
+              ms = hits[0] if hits else None
 
-          print("All Theme.kt files:", [str(p) for p in root.rglob("Theme.kt")])
-          print("All MainScreens.kt files:", [str(p) for p in root.rglob("MainScreens.kt")])
-
-          color_defs = [
-              "val ObsidianBlack = androidx.compose.ui.graphics.Color(0xFF0D0F14)",
-              "val CardDark = androidx.compose.ui.graphics.Color(0xFF161922)",
-              "val ElevatedDark = androidx.compose.ui.graphics.Color(0xFF202533)",
-              "val BorderSubtle = androidx.compose.ui.graphics.Color(0xFF2E3548)",
-              "val TextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F6)",
-              "val TextSecondary = androidx.compose.ui.graphics.Color(0xFF9CA3AF)",
-              "val LailaPrimary = androidx.compose.ui.graphics.Color(0xFFEC4899)",
-              "val AmirPrimary = androidx.compose.ui.graphics.Color(0xFF3B82F6)",
-              "val LailaGlow = androidx.compose.ui.graphics.Color(0xFFA855F7)",
-              "val AmirGlow = androidx.compose.ui.graphics.Color(0xFF2DD4BF)",
-          ]
-
-          theme_lines = [
-              "package com.lailaamir.app.ui.theme",
-              "",
-              "import androidx.compose.material3.MaterialTheme",
-              "import androidx.compose.material3.darkColorScheme",
-              "import androidx.compose.runtime.Composable",
-              "import androidx.compose.runtime.CompositionLocalProvider",
-              "import androidx.compose.runtime.staticCompositionLocalOf",
-              "import androidx.compose.ui.graphics.Color",
-              "",
-              *color_defs,
-              "",
-              "data class AppColors(",
-              "    val background: Color = ObsidianBlack,",
-              "    val surface: Color = CardDark,",
-              "    val surfaceVariant: Color = ElevatedDark,",
-              "    val primary: Color = LailaPrimary,",
-              "    val secondary: Color = AmirGlow,",
-              "    val textPrimary: Color = TextPrimary,",
-              "    val textSecondary: Color = TextSecondary,",
-              "    val border: Color = BorderSubtle,",
-              ")",
-              "",
-              "val LocalAppColors = staticCompositionLocalOf { AppColors() }",
-              "",
-              "enum class Persona(val displayName: String) {",
-              '    LAILA("Laila"),',
-              '    AMIR("Amir"),',
-              '    ASSISTANT("Assistant"),',
-              "}",
-              "",
-              "private val DarkScheme = darkColorScheme(",
-              "    primary = LailaPrimary,",
-              "    secondary = AmirGlow,",
-              "    background = ObsidianBlack,",
-              "    surface = CardDark,",
-              ")",
-              "",
-              "@Composable",
-              "fun LailaAmirTheme(",
-              "    persona: Persona = Persona.LAILA,",
-              "    content: @Composable () -> Unit,",
-              ") {",
-              "    val palette = when (persona) {",
-              "        Persona.LAILA -> AppColors(primary = LailaPrimary, secondary = LailaGlow)",
-              "        Persona.AMIR -> AppColors(primary = AmirPrimary, secondary = AmirGlow)",
-              "        Persona.ASSISTANT -> AppColors()",
-              "    }",
-              "    CompositionLocalProvider(LocalAppColors provides palette) {",
-              "        MaterialTheme(colorScheme = DarkScheme, content = content)",
-              "    }",
-              "}",
-          ]
-          (theme_dir / "Theme.kt").write_text("\n".join(theme_lines) + "\n", encoding="utf-8")
-
-          (screens_dir / "ThemeColorsCompat.kt").write_text(
-              "\n".join(["package com.lailaamir.app.ui.screens", "", *color_defs]) + "\n",
-              encoding="utf-8",
-          )
-
-          (model_dir / "PersonaCompat.kt").write_text(
-              "package com.lailaamir.app.model\n\ntypealias Persona = com.lailaamir.app.ui.theme.Persona\n",
-              encoding="utf-8",
-          )
-
-          for ms in root.rglob("MainScreens.kt"):
+          if ms and ms.exists():
               txt = ms.read_text(encoding="utf-8", errors="ignore")
-              if "import com.lailaamir.app.ui.theme.*" not in txt:
-                  txt = re.sub(
-                      r"(package\s+[^\n]+\n)",
-                      r"\1\nimport com.lailaamir.app.ui.theme.*\n",
-                      txt,
-                      count=1,
+              if "// FALLBACK_COLORS_INJECTED" not in txt:
+                  block = (
+                      "\n// FALLBACK_COLORS_INJECTED\n"
+                      "private val ObsidianBlack = androidx.compose.ui.graphics.Color(0xFF0D0F14)\n"
+                      "private val CardDark = androidx.compose.ui.graphics.Color(0xFF161922)\n"
+                      "private val ElevatedDark = androidx.compose.ui.graphics.Color(0xFF202533)\n"
+                      "private val BorderSubtle = androidx.compose.ui.graphics.Color(0xFF2E3548)\n"
+                      "private val TextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F6)\n"
+                      "private val TextSecondary = androidx.compose.ui.graphics.Color(0xFF9CA3AF)\n"
+                      "private val LailaPrimary = androidx.compose.ui.graphics.Color(0xFFEC4899)\n"
+                      "private val AmirPrimary = androidx.compose.ui.graphics.Color(0xFF3B82F6)\n"
+                      "private val LailaGlow = androidx.compose.ui.graphics.Color(0xFFA855F7)\n"
+                      "private val AmirGlow = androidx.compose.ui.graphics.Color(0xFF2DD4BF)\n"
                   )
+                  last_import = txt.rfind("\nimport ")
+                  if last_import != -1:
+                      line_end = txt.find("\n", last_import + 1)
+                      txt = txt[: line_end + 1] + block + txt[line_end + 1 :]
+                  else:
+                      txt = block + "\n" + txt
                   ms.write_text(txt, encoding="utf-8")
-
-          for f in root.rglob("*.kt"):
-              txt = f.read_text(encoding="utf-8", errors="ignore")
-              new_txt = txt.replace("com.lailaamir.app.theme", "com.lailaamir.app.ui.theme")
-              if new_txt != txt:
-                  f.write_text(new_txt, encoding="utf-8")
-          EOF
-          python3 /tmp/repair_ui.py
-          head -n 25 app/src/main/java/com/lailaamir/app/ui/theme/Theme.kt
-
-      - name: Commit normalized and repaired files
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --staged --quiet; then
-            git commit -m "Normalize layout and repair Theme/Persona/Color symbols"
-            git push
-          fi
+                  print("Injected fallback colors into", ms)
+          PY
 
       - name: Setup JDK 17
         uses: actions/setup-java@v5
