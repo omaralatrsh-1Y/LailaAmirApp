@@ -43,10 +43,10 @@ jobs:
               print("Removed duplicated app/app")
           PY
 
-      - name: Repair missing Theme, AppColors, and Persona symbols
+      - name: Repair missing Theme, AppColors, Persona, and Color constants
         run: |
           python3 - <<'PY'
-          import pathlib, re
+          import pathlib
 
           base = pathlib.Path("app/src/main/java/com/lailaamir/app")
           theme_dir = base / "ui/theme"
@@ -54,76 +54,78 @@ jobs:
           theme_dir.mkdir(parents=True, exist_ok=True)
           model_dir.mkdir(parents=True, exist_ok=True)
 
-          all_kt = list(pathlib.Path("app/src/main/java").rglob("*.kt"))
-          corpus = "\n".join(f.read_text(encoding="utf-8", errors="ignore") for f in all_kt)
-
-          has_persona = bool(re.search(r"\b(enum class|class|data class|object|typealias)\s+Persona\b", corpus))
-          has_app_colors = bool(re.search(r"\b(class|data class|object)\s+AppColors\b", corpus))
-          has_theme_fn = bool(re.search(r"\bfun\s+LailaAmirTheme\b", corpus))
-
+          lines = [
+              "package com.lailaamir.app.ui.theme",
+              "",
+              "import androidx.compose.material3.MaterialTheme",
+              "import androidx.compose.material3.darkColorScheme",
+              "import androidx.compose.runtime.Composable",
+              "import androidx.compose.runtime.CompositionLocalProvider",
+              "import androidx.compose.runtime.staticCompositionLocalOf",
+              "import androidx.compose.ui.graphics.Color",
+              "",
+              "val ObsidianBlack = Color(0xFF0D0F14)",
+              "val CardDark = Color(0xFF161922)",
+              "val ElevatedDark = Color(0xFF202533)",
+              "val BorderSubtle = Color(0xFF2E3548)",
+              "val TextPrimary = Color(0xFFF3F4F6)",
+              "val TextSecondary = Color(0xFF9CA3AF)",
+              "val LailaPrimary = Color(0xFFEC4899)",
+              "val AmirPrimary = Color(0xFF3B82F6)",
+              "val LailaGlow = Color(0xFFA855F7)",
+              "val AmirGlow = Color(0xFF2DD4BF)",
+              "",
+              "data class AppColors(",
+              "    val background: Color = ObsidianBlack,",
+              "    val surface: Color = CardDark,",
+              "    val surfaceVariant: Color = ElevatedDark,",
+              "    val primary: Color = LailaPrimary,",
+              "    val secondary: Color = AmirGlow,",
+              "    val textPrimary: Color = TextPrimary,",
+              "    val textSecondary: Color = TextSecondary,",
+              "    val border: Color = BorderSubtle,",
+              ")",
+              "",
+              "val LocalAppColors = staticCompositionLocalOf { AppColors() }",
+              "",
+              "enum class Persona(val displayName: String) {",
+              '    LAILA("Laila"),',
+              '    AMIR("Amir"),',
+              '    ASSISTANT("Assistant"),',
+              "}",
+              "",
+              "private val DarkScheme = darkColorScheme(",
+              "    primary = LailaPrimary,",
+              "    secondary = AmirGlow,",
+              "    background = ObsidianBlack,",
+              "    surface = CardDark,",
+              ")",
+              "",
+              "@Composable",
+              "fun LailaAmirTheme(",
+              "    persona: Persona = Persona.LAILA,",
+              "    content: @Composable () -> Unit,",
+              ") {",
+              "    val palette = when (persona) {",
+              "        Persona.LAILA -> AppColors(primary = LailaPrimary, secondary = LailaGlow)",
+              "        Persona.AMIR -> AppColors(primary = AmirPrimary, secondary = AmirGlow)",
+              "        Persona.ASSISTANT -> AppColors()",
+              "    }",
+              "    CompositionLocalProvider(LocalAppColors provides palette) {",
+              "        MaterialTheme(colorScheme = DarkScheme, content = content)",
+              "    }",
+              "}",
+          ]
           theme_file = theme_dir / "Theme.kt"
-          if not has_theme_fn or not has_app_colors or not theme_file.exists():
-              lines = [
-                  "package com.lailaamir.app.ui.theme",
-                  "",
-                  "import androidx.compose.material3.MaterialTheme",
-                  "import androidx.compose.material3.darkColorScheme",
-                  "import androidx.compose.runtime.Composable",
-                  "import androidx.compose.runtime.CompositionLocalProvider",
-                  "import androidx.compose.runtime.staticCompositionLocalOf",
-                  "import androidx.compose.ui.graphics.Color",
-                  "",
-                  "data class AppColors(",
-                  "    val background: Color = Color(0xFF0D0F14),",
-                  "    val surface: Color = Color(0xFF161922),",
-                  "    val surfaceVariant: Color = Color(0xFF202533),",
-                  "    val primary: Color = Color(0xFF7C5CFF),",
-                  "    val secondary: Color = Color(0xFF2DD4BF),",
-                  "    val textPrimary: Color = Color(0xFFF3F4F6),",
-                  "    val textSecondary: Color = Color(0xFF9CA3AF),",
-                  "    val border: Color = Color(0xFF2E3548),",
-                  ")",
-                  "",
-                  "val LocalAppColors = staticCompositionLocalOf { AppColors() }",
-                  "",
-                  "enum class Persona(val displayName: String) {",
-                  '    LAILA("Laila"),',
-                  '    AMIR("Amir"),',
-                  '    ASSISTANT("Assistant"),',
-                  "}",
-                  "",
-                  "private val DarkScheme = darkColorScheme(",
-                  "    primary = Color(0xFF7C5CFF),",
-                  "    secondary = Color(0xFF2DD4BF),",
-                  "    background = Color(0xFF0D0F14),",
-                  "    surface = Color(0xFF161922),",
-                  ")",
-                  "",
-                  "@Composable",
-                  "fun LailaAmirTheme(",
-                  "    persona: Persona = Persona.LAILA,",
-                  "    content: @Composable () -> Unit,",
-                  ") {",
-                  "    val palette = when (persona) {",
-                  "        Persona.LAILA -> AppColors(primary = Color(0xFFEC4899), secondary = Color(0xFFA855F7))",
-                  "        Persona.AMIR -> AppColors(primary = Color(0xFF3B82F6), secondary = Color(0xFF2DD4BF))",
-                  "        Persona.ASSISTANT -> AppColors()",
-                  "    }",
-                  "    CompositionLocalProvider(LocalAppColors provides palette) {",
-                  "        MaterialTheme(colorScheme = DarkScheme, content = content)",
-                  "    }",
-                  "}",
-              ]
-              theme_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
-              print("Wrote Theme.kt")
+          theme_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("Wrote Theme.kt with color constants, AppColors, Persona, and LailaAmirTheme")
 
-          if not has_persona:
-              compat_file = model_dir / "PersonaCompat.kt"
-              compat_file.write_text(
-                  "package com.lailaamir.app.model\n\ntypealias Persona = com.lailaamir.app.ui.theme.Persona\n",
-                  encoding="utf-8",
-              )
-              print("Wrote PersonaCompat.kt")
+          compat_file = model_dir / "PersonaCompat.kt"
+          compat_file.write_text(
+              "package com.lailaamir.app.model\n\ntypealias Persona = com.lailaamir.app.ui.theme.Persona\n",
+              encoding="utf-8",
+          )
+          print("Wrote PersonaCompat.kt")
 
           for f in pathlib.Path("app/src/main/java").rglob("*.kt"):
               txt = f.read_text(encoding="utf-8", errors="ignore")
@@ -139,7 +141,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --staged --quiet; then
-            git commit -m "Normalize layout and repair Theme/Persona symbols"
+            git commit -m "Normalize layout and repair Theme/Persona/Color symbols"
             git push
           fi
 
