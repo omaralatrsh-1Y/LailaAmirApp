@@ -1,5 +1,7 @@
 package com.lailaamir.app.ui.screens
 
+import com.lailaamir.app.ui.theme.*
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
