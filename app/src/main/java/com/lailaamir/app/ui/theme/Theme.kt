@@ -7,15 +7,26 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
+val ObsidianBlack = Color(0xFF0D0F14)
+val CardDark = Color(0xFF161922)
+val ElevatedDark = Color(0xFF202533)
+val BorderSubtle = Color(0xFF2E3548)
+val TextPrimary = Color(0xFFF3F4F6)
+val TextSecondary = Color(0xFF9CA3AF)
+val LailaPrimary = Color(0xFFEC4899)
+val AmirPrimary = Color(0xFF3B82F6)
+val LailaGlow = Color(0xFFA855F7)
+val AmirGlow = Color(0xFF2DD4BF)
+
 data class AppColors(
-    val background: Color = Color(0xFF0D0F14),
-    val surface: Color = Color(0xFF161922),
-    val surfaceVariant: Color = Color(0xFF202533),
-    val primary: Color = Color(0xFF7C5CFF),
-    val secondary: Color = Color(0xFF2DD4BF),
-    val textPrimary: Color = Color(0xFFF3F4F6),
-    val textSecondary: Color = Color(0xFF9CA3AF),
-    val border: Color = Color(0xFF2E3548),
+    val background: Color = ObsidianBlack,
+    val surface: Color = CardDark,
+    val surfaceVariant: Color = ElevatedDark,
+    val primary: Color = LailaPrimary,
+    val secondary: Color = AmirGlow,
+    val textPrimary: Color = TextPrimary,
+    val textSecondary: Color = TextSecondary,
+    val border: Color = BorderSubtle,
 )
 
 val LocalAppColors = staticCompositionLocalOf { AppColors() }
@@ -27,10 +38,10 @@ enum class Persona(val displayName: String) {
 }
 
 private val DarkScheme = darkColorScheme(
-    primary = Color(0xFF7C5CFF),
-    secondary = Color(0xFF2DD4BF),
-    background = Color(0xFF0D0F14),
-    surface = Color(0xFF161922),
+    primary = LailaPrimary,
+    secondary = AmirGlow,
+    background = ObsidianBlack,
+    surface = CardDark,
 )
 
 @Composable
@@ -39,8 +50,8 @@ fun LailaAmirTheme(
     content: @Composable () -> Unit,
 ) {
     val palette = when (persona) {
-        Persona.LAILA -> AppColors(primary = Color(0xFFEC4899), secondary = Color(0xFFA855F7))
-        Persona.AMIR -> AppColors(primary = Color(0xFF3B82F6), secondary = Color(0xFF2DD4BF))
+        Persona.LAILA -> AppColors(primary = LailaPrimary, secondary = LailaGlow)
+        Persona.AMIR -> AppColors(primary = AmirPrimary, secondary = AmirGlow)
         Persona.ASSISTANT -> AppColors()
     }
     CompositionLocalProvider(LocalAppColors provides palette) {
