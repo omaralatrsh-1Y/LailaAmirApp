@@ -43,129 +43,122 @@ jobs:
               print("Removed duplicated app/app")
           PY
 
-      - name: Repair colors, theme conflicts, and safe Compose calls
+      - name: Audit and deduplicate color declarations across all Kotlin files
         run: |
           python3 - <<'PY'
           import pathlib, re
 
           root = pathlib.Path("app/src/main/java")
-          theme_files = sorted(root.rglob("*Theme*.kt"))
-          print("Theme files:", [str(p) for p in theme_files])
+          all_kt = sorted(root.rglob("*.kt"))
 
-          ms = pathlib.Path("app/src/main/java/com/lailaamir/app/ui/screens/MainScreens.kt")
-          if not ms.exists():
+          color_names = [
+              "ObsidianBlack",
+              "CardDark",
+              "ElevatedDark",
+              "BorderSubtle",
+              "TextPrimary",
+              "TextSecondary",
+              "LailaPrimary",
+              "AmirPrimary",
+              "LailaGlow",
+              "AmirGlow",
+          ]
+          names_re = "|".join(color_names)
+          decl_re = re.compile(
+              r"^(\s*(?:(?:private|internal|public)\s+)?(?:val|var)\s+(" + names_re + r")\b.*)$"
+          )
+
+          ms_path = root / "com/lailaamir/app/ui/screens/MainScreens.kt"
+          if not ms_path.exists():
               hits = list(root.rglob("MainScreens.kt"))
-              ms = hits[0] if hits else None
+              ms_path = hits[0] if hits else None
 
-          if not ms or not ms.exists():
-              print("MainScreens.kt not found")
-              raise SystemExit(0)
-
-          color_map = {
-              "ObsidianBlack": "0xFF0D0F14",
-              "CardDark": "0xFF161922",
-              "ElevatedDark": "0xFF202533",
-              "BorderSubtle": "0xFF2E3548",
-              "TextPrimary": "0xFFF3F4F6",
-              "TextSecondary": "0xFF9CA3AF",
-              "LailaPrimary": "0xFFEC4899",
-              "AmirPrimary": "0xFF3B82F6",
-              "LailaGlow": "0xFFA855F7",
-              "AmirGlow": "0xFF2DD4BF",
-          }
-          color_names_regex = "|".join(color_map.keys())
-          val_pattern = re.compile(r"^(\s*(?:private\s+|internal\s+)?val\s+(" + color_names_regex + r")\b.*)$")
-
-          # 1) Deduplicate color declarations across external *Theme*.kt files
-          seen_global = set()
-          for tf in theme_files:
-              t_txt = tf.read_text(encoding="utf-8", errors="ignore")
-              t_lines = []
-              changed = False
-              for line in t_txt.splitlines():
-                  m = val_pattern.match(line)
+          # 1) Audit declarations in all Kotlin files
+          declarations_by_file = {}
+          external_colors = set()
+          for p in all_kt:
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              found = []
+              for i, line in enumerate(txt.splitlines(), 1):
+                  m = decl_re.match(line)
                   if m:
                       cname = m.group(2)
-                      if cname in seen_global:
-                          t_lines.append("// DEDUP_THEME_CONFLICT: " + line)
-                          changed = True
-                          continue
-                      seen_global.add(cname)
-                  t_lines.append(line)
+                      found.append((i, cname, line))
+                      if ms_path is None or p.resolve() != ms_path.resolve():
+                          external_colors.add(cname)
+              if found:
+                  declarations_by_file[p] = found
+                  print(f"AUDIT {p}: {[c for _, c, _ in found]}")
+
+          # 2) Deduplicate external files first (keep first occurrence)
+          seen_external = set()
+          for p, items in declarations_by_file.items():
+              if ms_path is not None and p.resolve() == ms_path.resolve():
+                  continue
+              lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+              changed = False
+              for line_no, cname, _ in items:
+                  if cname in seen_external:
+                      lines[line_no - 1] = "// DEDUP_EXT_CONFLICT: " + lines[line_no - 1]
+                      changed = True
+                  else:
+                      seen_external.add(cname)
               if changed:
-                  tf.write_text("\n".join(t_lines) + "\n", encoding="utf-8")
-                  print("Deduplicated external theme file:", tf)
+                  p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                  print(f"Deduplicated external file: {p}")
 
-          txt = ms.read_text(encoding="utf-8", errors="ignore")
+          # 3) Handle MainScreens.kt
+          if ms_path and ms_path.exists():
+              txt = ms_path.read_text(encoding="utf-8", errors="ignore")
 
-          # 2) Remove invalid Color.copy import if previously injected
-          txt = re.sub(r"^import androidx\.compose\.ui\.graphics\.copy\s*\n", "", txt, flags=re.MULTILINE)
+              # Remove any previously injected fallback block
+              txt = re.sub(
+                  r"\n?// FALLBACK_COLORS_INJECTED[\s\S]*?(?=\n(?:fun |@Composable |class |object |enum |interface |private fun |private class |private object |\Z))",
+                  "\n",
+                  txt,
+              )
 
-          # 3) Remove any previous fallback block
-          txt = re.sub(
-              r"\n?// FALLBACK_COLORS_INJECTED[\s\S]*?(?=\n(?:fun |@Composable |class |object |enum |interface |private fun |private class |private object |\Z))",
-              "\n",
-              txt,
-          )
+              lines = txt.splitlines()
+              seen_ms = set()
+              changed_ms = False
+              for idx, line in enumerate(lines):
+                  m = decl_re.match(line)
+                  if m:
+                      cname = m.group(2)
+                      # If declared externally (and not commented out), comment out inside MainScreens.kt
+                      # Also deduplicate repeated declarations inside MainScreens.kt
+                      if cname in seen_external or cname in seen_ms:
+                          lines[idx] = "// DEDUP_MS_CONFLICT: " + lines[idx]
+                          changed_ms = True
+                      else:
+                          seen_ms.add(cname)
 
-          # 4) Deduplicate color val declarations inside MainScreens.kt
-          seen_local = set()
-          out_lines = []
-          for line in txt.splitlines():
-              m = val_pattern.match(line)
-              if m:
-                  cname = m.group(2)
-                  if cname in seen_local:
-                      out_lines.append("// DEDUP_REMOVED: " + line)
-                      continue
-                  seen_local.add(cname)
-              out_lines.append(line)
-          txt = "\n".join(out_lines) + "\n"
+              txt = "\n".join(lines) + "\n"
 
-          # 5) Inject missing fallback colors once if absent
-          missing = [
-              f"private val {k} = Color({v})"
-              for k, v in color_map.items()
-              if not re.search(rf"\b(?:val|var)\s+{k}\b", txt)
-          ]
-          if missing:
-              if "import androidx.compose.ui.graphics.Color" not in txt:
-                  last_imp = txt.rfind("\nimport ")
-                  if last_imp != -1:
-                      end_line = txt.find("\n", last_imp + 1)
-                      txt = txt[: end_line + 1] + "import androidx.compose.ui.graphics.Color\n" + txt[end_line + 1 :]
-              block = "\n// FALLBACK_COLORS_INJECTED\n" + "\n".join(missing) + "\n"
-              last_imp = txt.rfind("\nimport ")
-              if last_imp != -1:
-                  end_line = txt.find("\n", last_imp + 1)
-                  txt = txt[: end_line + 1] + block + txt[end_line + 1 :]
-              else:
-                  txt = block + txt
+              # Disambiguate direct single-line Modifier.background(Brush/Color, ...) calls
+              txt = re.sub(
+                  r"\.background\(\s*(?!color\s*=|brush\s*=)([A-Za-z0-9_]+)\s*,\s*shape\s*=",
+                  r".background(color = \1, shape =",
+                  txt,
+              )
+              txt = re.sub(
+                  r"\.background\(\s*(" + names_re + r")\s*\)",
+                  r".background(color = \1)",
+                  txt,
+              )
 
-          # 6) Disambiguate only direct single-line color calls
-          txt = re.sub(
-              r"\.background\(\s*(" + color_names_regex + r")\s*\)",
-              r".background(color = \1)",
-              txt,
-          )
-          txt = re.sub(
-              r"\.border\(\s*([^,\n]+?)\s*,\s*(" + color_names_regex + r")\s*\)",
-              r".border(width = \1, color = \2)",
-              txt,
-          )
+              # Print context around lines 65 and 80 for diagnostics
+              out_lines = txt.splitlines()
+              for target_ln in (65, 80):
+                  start = max(0, target_ln - 3)
+                  end = min(len(out_lines), target_ln + 3)
+                  print(f"CTX around {target_ln}:")
+                  for ln in range(start, end):
+                      print(f"  {ln+1}: {out_lines[ln]}")
 
-          # 7) Log any .copy( occurrences for quick diagnosis if build fails
-          copy_hits = [
-              f"{i+1}: {line.strip()}"
-              for i, line in enumerate(txt.splitlines())
-              if ".copy(" in line
-          ]
-          print(f"MainScreens .copy() occurrences: {len(copy_hits)}")
-          for h in copy_hits[:15]:
-              print("  COPY_CHECK", h)
-
-          ms.write_text(txt, encoding="utf-8")
-          print("Repaired", ms, "| missing injected:", len(missing))
+              if changed_ms or txt != ms_path.read_text(encoding="utf-8", errors="ignore"):
+                  ms_path.write_text(txt, encoding="utf-8")
+                  print(f"Updated {ms_path}")
           PY
 
       - name: Setup JDK 17
