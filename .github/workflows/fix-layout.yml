@@ -54,7 +54,7 @@ jobs:
           fi
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -67,18 +67,31 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -o pipefail
           ls -la
           GW=$(find . -maxdepth 3 -name gradlew | head -n 1 || true)
           if [ -n "$GW" ]; then
             DIR=$(dirname "$GW")
             echo "Found gradlew at $GW"
             chmod +x "$GW"
-            (cd "$DIR" && ./gradlew assembleDebug --stacktrace)
+            (cd "$DIR" && ./gradlew assembleDebug --console=plain --stacktrace) 2>&1 | tee build.log
           else
             echo "No gradlew found, checking gradle..."
             which gradle || true
-            gradle assembleDebug --stacktrace
+            gradle assembleDebug --console=plain --stacktrace 2>&1 | tee build.log
           fi
+
+      - name: Show root cause from build.log
+        if: failure()
+        run: |
+          grep -nE "FAILURE:|Caused by:|Execution failed for task|e: |error:|Could not |SDK location not found|compileSdk" build.log | head -n 40 || true
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: "**/build.log"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
