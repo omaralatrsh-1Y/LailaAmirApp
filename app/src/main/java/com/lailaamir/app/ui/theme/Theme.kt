@@ -7,16 +7,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBlack = Color(0xFF0D0F14)
-val CardDark = Color(0xFF161922)
-val ElevatedDark = Color(0xFF202533)
-val BorderSubtle = Color(0xFF2E3548)
-val TextPrimary = Color(0xFFF3F4F6)
-val TextSecondary = Color(0xFF9CA3AF)
-val LailaPrimary = Color(0xFFEC4899)
-val AmirPrimary = Color(0xFF3B82F6)
-val LailaGlow = Color(0xFFA855F7)
-val AmirGlow = Color(0xFF2DD4BF)
+val ObsidianBlack = androidx.compose.ui.graphics.Color(0xFF0D0F14)
+val CardDark = androidx.compose.ui.graphics.Color(0xFF161922)
+val ElevatedDark = androidx.compose.ui.graphics.Color(0xFF202533)
+val BorderSubtle = androidx.compose.ui.graphics.Color(0xFF2E3548)
+val TextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F6)
+val TextSecondary = androidx.compose.ui.graphics.Color(0xFF9CA3AF)
+val LailaPrimary = androidx.compose.ui.graphics.Color(0xFFEC4899)
+val AmirPrimary = androidx.compose.ui.graphics.Color(0xFF3B82F6)
+val LailaGlow = androidx.compose.ui.graphics.Color(0xFFA855F7)
+val AmirGlow = androidx.compose.ui.graphics.Color(0xFF2DD4BF)
 
 data class AppColors(
     val background: Color = ObsidianBlack,
