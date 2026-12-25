@@ -66,7 +66,19 @@ jobs:
           ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" || true
 
       - name: Build Debug APK
-        run: chmod +x ./gradlew && ./gradlew assembleDebug --stacktrace
+        run: |
+          ls -la
+          GW=$(find . -maxdepth 3 -name gradlew | head -n 1 || true)
+          if [ -n "$GW" ]; then
+            DIR=$(dirname "$GW")
+            echo "Found gradlew at $GW"
+            chmod +x "$GW"
+            (cd "$DIR" && ./gradlew assembleDebug --stacktrace)
+          else
+            echo "No gradlew found, checking gradle..."
+            which gradle || true
+            gradle assembleDebug --stacktrace
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
