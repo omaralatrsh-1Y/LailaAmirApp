@@ -43,40 +43,129 @@ jobs:
               print("Removed duplicated app/app")
           PY
 
-      - name: Inject fallback colors into MainScreens.kt
+      - name: Repair colors, theme conflicts, and safe Compose calls
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, re
+
+          root = pathlib.Path("app/src/main/java")
+          theme_files = sorted(root.rglob("*Theme*.kt"))
+          print("Theme files:", [str(p) for p in theme_files])
 
           ms = pathlib.Path("app/src/main/java/com/lailaamir/app/ui/screens/MainScreens.kt")
           if not ms.exists():
-              hits = list(pathlib.Path(".").rglob("MainScreens.kt"))
+              hits = list(root.rglob("MainScreens.kt"))
               ms = hits[0] if hits else None
 
-          if ms and ms.exists():
-              txt = ms.read_text(encoding="utf-8", errors="ignore")
-              if "// FALLBACK_COLORS_INJECTED" not in txt:
-                  block = (
-                      "\n// FALLBACK_COLORS_INJECTED\n"
-                      "private val ObsidianBlack = androidx.compose.ui.graphics.Color(0xFF0D0F14)\n"
-                      "private val CardDark = androidx.compose.ui.graphics.Color(0xFF161922)\n"
-                      "private val ElevatedDark = androidx.compose.ui.graphics.Color(0xFF202533)\n"
-                      "private val BorderSubtle = androidx.compose.ui.graphics.Color(0xFF2E3548)\n"
-                      "private val TextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F6)\n"
-                      "private val TextSecondary = androidx.compose.ui.graphics.Color(0xFF9CA3AF)\n"
-                      "private val LailaPrimary = androidx.compose.ui.graphics.Color(0xFFEC4899)\n"
-                      "private val AmirPrimary = androidx.compose.ui.graphics.Color(0xFF3B82F6)\n"
-                      "private val LailaGlow = androidx.compose.ui.graphics.Color(0xFFA855F7)\n"
-                      "private val AmirGlow = androidx.compose.ui.graphics.Color(0xFF2DD4BF)\n"
-                  )
-                  last_import = txt.rfind("\nimport ")
-                  if last_import != -1:
-                      line_end = txt.find("\n", last_import + 1)
-                      txt = txt[: line_end + 1] + block + txt[line_end + 1 :]
-                  else:
-                      txt = block + "\n" + txt
-                  ms.write_text(txt, encoding="utf-8")
-                  print("Injected fallback colors into", ms)
+          if not ms or not ms.exists():
+              print("MainScreens.kt not found")
+              raise SystemExit(0)
+
+          color_map = {
+              "ObsidianBlack": "0xFF0D0F14",
+              "CardDark": "0xFF161922",
+              "ElevatedDark": "0xFF202533",
+              "BorderSubtle": "0xFF2E3548",
+              "TextPrimary": "0xFFF3F4F6",
+              "TextSecondary": "0xFF9CA3AF",
+              "LailaPrimary": "0xFFEC4899",
+              "AmirPrimary": "0xFF3B82F6",
+              "LailaGlow": "0xFFA855F7",
+              "AmirGlow": "0xFF2DD4BF",
+          }
+          color_names_regex = "|".join(color_map.keys())
+          val_pattern = re.compile(r"^(\s*(?:private\s+|internal\s+)?val\s+(" + color_names_regex + r")\b.*)$")
+
+          # 1) Deduplicate color declarations across external *Theme*.kt files
+          seen_global = set()
+          for tf in theme_files:
+              t_txt = tf.read_text(encoding="utf-8", errors="ignore")
+              t_lines = []
+              changed = False
+              for line in t_txt.splitlines():
+                  m = val_pattern.match(line)
+                  if m:
+                      cname = m.group(2)
+                      if cname in seen_global:
+                          t_lines.append("// DEDUP_THEME_CONFLICT: " + line)
+                          changed = True
+                          continue
+                      seen_global.add(cname)
+                  t_lines.append(line)
+              if changed:
+                  tf.write_text("\n".join(t_lines) + "\n", encoding="utf-8")
+                  print("Deduplicated external theme file:", tf)
+
+          txt = ms.read_text(encoding="utf-8", errors="ignore")
+
+          # 2) Remove invalid Color.copy import if previously injected
+          txt = re.sub(r"^import androidx\.compose\.ui\.graphics\.copy\s*\n", "", txt, flags=re.MULTILINE)
+
+          # 3) Remove any previous fallback block
+          txt = re.sub(
+              r"\n?// FALLBACK_COLORS_INJECTED[\s\S]*?(?=\n(?:fun |@Composable |class |object |enum |interface |private fun |private class |private object |\Z))",
+              "\n",
+              txt,
+          )
+
+          # 4) Deduplicate color val declarations inside MainScreens.kt
+          seen_local = set()
+          out_lines = []
+          for line in txt.splitlines():
+              m = val_pattern.match(line)
+              if m:
+                  cname = m.group(2)
+                  if cname in seen_local:
+                      out_lines.append("// DEDUP_REMOVED: " + line)
+                      continue
+                  seen_local.add(cname)
+              out_lines.append(line)
+          txt = "\n".join(out_lines) + "\n"
+
+          # 5) Inject missing fallback colors once if absent
+          missing = [
+              f"private val {k} = Color({v})"
+              for k, v in color_map.items()
+              if not re.search(rf"\b(?:val|var)\s+{k}\b", txt)
+          ]
+          if missing:
+              if "import androidx.compose.ui.graphics.Color" not in txt:
+                  last_imp = txt.rfind("\nimport ")
+                  if last_imp != -1:
+                      end_line = txt.find("\n", last_imp + 1)
+                      txt = txt[: end_line + 1] + "import androidx.compose.ui.graphics.Color\n" + txt[end_line + 1 :]
+              block = "\n// FALLBACK_COLORS_INJECTED\n" + "\n".join(missing) + "\n"
+              last_imp = txt.rfind("\nimport ")
+              if last_imp != -1:
+                  end_line = txt.find("\n", last_imp + 1)
+                  txt = txt[: end_line + 1] + block + txt[end_line + 1 :]
+              else:
+                  txt = block + txt
+
+          # 6) Disambiguate only direct single-line color calls
+          txt = re.sub(
+              r"\.background\(\s*(" + color_names_regex + r")\s*\)",
+              r".background(color = \1)",
+              txt,
+          )
+          txt = re.sub(
+              r"\.border\(\s*([^,\n]+?)\s*,\s*(" + color_names_regex + r")\s*\)",
+              r".border(width = \1, color = \2)",
+              txt,
+          )
+
+          # 7) Log any .copy( occurrences for quick diagnosis if build fails
+          copy_hits = [
+              f"{i+1}: {line.strip()}"
+              for i, line in enumerate(txt.splitlines())
+              if ".copy(" in line
+          ]
+          print(f"MainScreens .copy() occurrences: {len(copy_hits)}")
+          for h in copy_hits[:15]:
+              print("  COPY_CHECK", h)
+
+          ms.write_text(txt, encoding="utf-8")
+          print("Repaired", ms, "| missing injected:", len(missing))
           PY
 
       - name: Setup JDK 17
@@ -119,9 +208,17 @@ jobs:
           name: gradle-build-log
           path: "**/build.log"
 
+      - name: Collect APKs for upload
+        if: always()
+        run: |
+          mkdir -p apk-artifacts
+          find . -path "*/outputs/apk/debug/*.apk" -exec cp -f {} apk-artifacts/ \;
+          ls -la apk-artifacts || true
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: LailaAmirApp-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: apk-artifacts/*.apk
+          if-no-files-found: warn
           
