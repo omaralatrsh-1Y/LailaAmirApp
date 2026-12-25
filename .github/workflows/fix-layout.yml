@@ -1,48 +1,3 @@
-name: Fix Layout and Build APK
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  fix-and-build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Normalize duplicated app/app paths
-        run: |
-          python3 - <<'PY'
-          import os, shutil
-
-          targets = {
-              "AndroidManifest.xml": "app/src/main/AndroidManifest.xml",
-              "Theme.kt": "app/src/main/java/com/lailaamir/app/ui/theme/Theme.kt",
-              "AppState.kt": "app/src/main/java/com/lailaamir/app/model/AppState.kt",
-              "MainScreens.kt": "app/src/main/java/com/lailaamir/app/ui/screens/MainScreens.kt",
-              "MainActivity.kt": "app/src/main/java/com/lailaamir/app/MainActivity.kt",
-          }
-
-          found = {}
-          for root, _, files in os.walk("app/app"):
-              for f in files:
-                  if f in targets and f not in found:
-                      found[f] = os.path.join(root, f)
-
-          for name, dest in targets.items():
-              if name in found:
-                  os.makedirs(os.path.dirname(dest), exist_ok=True)
-                  shutil.copy2(found[name], dest)
-                  print(f"Moved {found[name]} -> {dest}")
-
-          if os.path.exists("app/app"):
-              shutil.rmtree("app/app")
-              print("Removed duplicated app/app")
-          PY
-
       - name: Repair missing Theme, AppColors, Persona, and Color constants
         run: |
           cat <<'EOF' > /tmp/repair_ui.py
@@ -51,11 +6,27 @@ jobs:
           root = pathlib.Path("app/src/main/java")
           base = root / "com/lailaamir/app"
           theme_dir = base / "ui/theme"
+          screens_dir = base / "ui/screens"
           model_dir = base / "model"
           theme_dir.mkdir(parents=True, exist_ok=True)
+          screens_dir.mkdir(parents=True, exist_ok=True)
           model_dir.mkdir(parents=True, exist_ok=True)
 
-          print("Existing Theme.kt files:", [str(p) for p in root.rglob("Theme.kt")])
+          print("All Theme.kt files:", [str(p) for p in root.rglob("Theme.kt")])
+          print("All MainScreens.kt files:", [str(p) for p in root.rglob("MainScreens.kt")])
+
+          color_defs = [
+              "val ObsidianBlack = androidx.compose.ui.graphics.Color(0xFF0D0F14)",
+              "val CardDark = androidx.compose.ui.graphics.Color(0xFF161922)",
+              "val ElevatedDark = androidx.compose.ui.graphics.Color(0xFF202533)",
+              "val BorderSubtle = androidx.compose.ui.graphics.Color(0xFF2E3548)",
+              "val TextPrimary = androidx.compose.ui.graphics.Color(0xFFF3F4F6)",
+              "val TextSecondary = androidx.compose.ui.graphics.Color(0xFF9CA3AF)",
+              "val LailaPrimary = androidx.compose.ui.graphics.Color(0xFFEC4899)",
+              "val AmirPrimary = androidx.compose.ui.graphics.Color(0xFF3B82F6)",
+              "val LailaGlow = androidx.compose.ui.graphics.Color(0xFFA855F7)",
+              "val AmirGlow = androidx.compose.ui.graphics.Color(0xFF2DD4BF)",
+          ]
 
           theme_lines = [
               "package com.lailaamir.app.ui.theme",
@@ -67,16 +38,7 @@ jobs:
               "import androidx.compose.runtime.staticCompositionLocalOf",
               "import androidx.compose.ui.graphics.Color",
               "",
-              "val ObsidianBlack = Color(0xFF0D0F14)",
-              "val CardDark = Color(0xFF161922)",
-              "val ElevatedDark = Color(0xFF202533)",
-              "val BorderSubtle = Color(0xFF2E3548)",
-              "val TextPrimary = Color(0xFFF3F4F6)",
-              "val TextSecondary = Color(0xFF9CA3AF)",
-              "val LailaPrimary = Color(0xFFEC4899)",
-              "val AmirPrimary = Color(0xFF3B82F6)",
-              "val LailaGlow = Color(0xFFA855F7)",
-              "val AmirGlow = Color(0xFF2DD4BF)",
+              *color_defs,
               "",
               "data class AppColors(",
               "    val background: Color = ObsidianBlack,",
@@ -119,16 +81,26 @@ jobs:
               "    }",
               "}",
           ]
-          (theme_dir / "Theme.kt").write_text("\n".join(theme_lines) + "\n", encoding="utf-8")
+          theme_path = theme_dir / "Theme.kt"
+          theme_path.write_text("\n".join(theme_lines) + "\n", encoding="utf-8")
+
+          compat_screens_colors = [
+              "package com.lailaamir.app.ui.screens",
+              "",
+              *color_defs,
+          ]
+          (screens_dir / "ThemeColorsCompat.kt").write_text(
+              "\n".join(compat_screens_colors) + "\n",
+              encoding="utf-8",
+          )
 
           (model_dir / "PersonaCompat.kt").write_text(
               "package com.lailaamir.app.model\n\ntypealias Persona = com.lailaamir.app.ui.theme.Persona\n",
               encoding="utf-8",
           )
 
-          main_screens = base / "ui/screens/MainScreens.kt"
-          if main_screens.exists():
-              txt = main_screens.read_text(encoding="utf-8", errors="ignore")
+          for ms in root.rglob("MainScreens.kt"):
+              txt = ms.read_text(encoding="utf-8", errors="ignore")
               if "import com.lailaamir.app.ui.theme.*" not in txt:
                   txt = re.sub(
                       r"(package\s+[^\n]+\n)",
@@ -136,7 +108,7 @@ jobs:
                       txt,
                       count=1,
                   )
-                  main_screens.write_text(txt, encoding="utf-8")
+                  ms.write_text(txt, encoding="utf-8")
 
           for f in root.rglob("*.kt"):
               txt = f.read_text(encoding="utf-8", errors="ignore")
@@ -145,60 +117,5 @@ jobs:
                   f.write_text(new_txt, encoding="utf-8")
           EOF
           python3 /tmp/repair_ui.py
-
-      - name: Commit normalized and repaired files
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --staged --quiet; then
-            git commit -m "Normalize layout and repair Theme/Persona/Color symbols"
-            git push
-          fi
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Check Android SDK
-        run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platforms" || true
-          ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" || true
-
-      - name: Build Debug APK
-        run: |
-          set -o pipefail
-          ls -la
-          GW=$(find . -maxdepth 3 -name gradlew | head -n 1 || true)
-          if [ -n "$GW" ]; then
-            DIR=$(dirname "$GW")
-            echo "Found gradlew at $GW"
-            chmod +x "$GW"
-            (cd "$DIR" && ./gradlew assembleDebug --console=plain --stacktrace) 2>&1 | tee build.log
-          else
-            echo "No gradlew found, checking gradle..."
-            which gradle || true
-            gradle assembleDebug --console=plain --stacktrace 2>&1 | tee build.log
-          fi
-
-      - name: Show root cause from build.log
-        if: failure()
-        run: |
-          grep -nE "FAILURE:|Caused by:|Execution failed for task|e: |error:|Could not |SDK location not found|compileSdk" build.log | head -n 40 || true
-
-      - name: Upload build log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gradle-build-log
-          path: "**/build.log"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: LailaAmirApp-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          head -n 25 app/src/main/java/com/lailaamir/app/ui/theme/Theme.kt
           
