@@ -53,6 +53,46 @@ jobs:
             git push
           fi
 
+      - name: Repair Kotlin package declarations and imports
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          files = {
+              "app/src/main/java/com/lailaamir/app/ui/theme/Theme.kt": "com.lailaamir.app.ui.theme",
+              "app/src/main/java/com/lailaamir/app/model/AppState.kt": "com.lailaamir.app.model",
+              "app/src/main/java/com/lailaamir/app/ui/screens/MainScreens.kt": "com.lailaamir.app.ui.screens",
+              "app/src/main/java/com/lailaamir/app/MainActivity.kt": "com.lailaamir.app",
+          }
+
+          for path_str, expected_pkg in files.items():
+              p = pathlib.Path(path_str)
+              if not p.exists():
+                  print(f"MISSING: {path_str}")
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              first_lines = "\n".join(txt.splitlines()[:12])
+              print(f"=== {path_str} ===\n{first_lines}\n")
+
+              if re.search(r"(?m)^package\s+", txt):
+                  new_txt = re.sub(r"(?m)^package\s+[^\s;]+", f"package {expected_pkg}", txt, count=1)
+              else:
+                  new_txt = f"package {expected_pkg}\n\n" + txt
+
+              if path_str.endswith("MainActivity.kt"):
+                  for imp in ["import com.lailaamir.app.ui.theme.LailaAmirTheme", "import com.lailaamir.app.model.Persona"]:
+                      if imp not in new_txt:
+                          new_txt = new_txt.replace(f"package {expected_pkg}\n", f"package {expected_pkg}\n\n{imp}\n", 1)
+              elif path_str.endswith("MainScreens.kt"):
+                  for imp in ["import com.lailaamir.app.ui.theme.AppColors", "import com.lailaamir.app.model.Persona"]:
+                      if imp not in new_txt:
+                          new_txt = new_txt.replace(f"package {expected_pkg}\n", f"package {expected_pkg}\n\n{imp}\n", 1)
+
+              if new_txt != txt:
+                  p.write_text(new_txt, encoding="utf-8")
+                  print(f"UPDATED package/imports in {path_str}")
+          PY
+
       - name: Setup JDK 17
         uses: actions/setup-java@v5
         with:
